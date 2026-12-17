@@ -1,61 +1,65 @@
 #!/usr/bin/env python3
-"""Validator for the world's worst alarm clock picture.
+"""Ship the worst-alarm-clock picture.
 
-The image must be a caption-free PNG of a hopeless alarm
-clock failing to wake a sleepy orange cat: whole PNG,
-at most 1024x1024 and 1 MiB, square for a clean focal point."""
+Reads the caption-free PNG kept beside this script, checks
+it is a whole square image inside the size caps, then
+copies it to the output folder untouched.
+"""
 
 import os
 import struct
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-ENTRY = HERE / "entry.png"
-OUT = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
-MAX_BYTES = 1_048_576
-MAX_SIDE = 1024
-PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+ROOT = Path(__file__).resolve().parent
+PICTURE = ROOT / "entry.png"
+DEST = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
+BYTE_LIMIT = 1_048_576
+SIDE_LIMIT = 1024
+SIGNATURE = bytes((137, 80, 78, 71, 13, 10, 26, 10))
 
 
-def audit(data: bytes) -> list[str]:
-    problems = []
-    if not data.startswith(PNG_MAGIC):
-        problems.append("not a PNG file")
-        return problems
-    if len(data) > MAX_BYTES:
-        problems.append(f"{len(data)} bytes, cap is {MAX_BYTES}")
+def check(data):
+    """Collect every way the picture could miss the gate."""
+    faults = []
+    if not data.startswith(SIGNATURE):
+        return ["picture is not a PNG"]
+    if len(data) > BYTE_LIMIT:
+        faults.append(f"picture is {len(data)} bytes, limit {BYTE_LIMIT}")
     width, height = struct.unpack(">II", data[16:24])
-    if width > MAX_SIDE or height > MAX_SIDE:
-        problems.append(f"{width}x{height}, cap is {MAX_SIDE}x{MAX_SIDE}")
-    problems.extend(polish(data, width, height))
-    return problems
+    if max(width, height) > SIDE_LIMIT:
+        faults.append(f"picture is {width}x{height}, side limit {SIDE_LIMIT}")
+    faults.extend(second_look(data, width, height))
+    return faults
 
 
-def polish(data: bytes, width: int, height: int) -> list[str]:
-    """Second pass: square frame, real image data, IEND present."""
-    notes = []
+def second_look(data, width, height):
+    """Polish pass: square frame, substance, clean ending."""
+    faults = []
     if width != height:
-        notes.append("square composition keeps one focal point")
+        faults.append("square frame keeps one focal point")
     if len(data) < 50_000:
-        notes.append("image data too thin to carry the gag")
+        faults.append("too little image to carry the gag")
     if b"IEND" not in data[-32:]:
-        notes.append("PNG ends with IEND chunk")
-    return notes
+        faults.append("PNG should end with its IEND chunk")
+    if width < 512:
+        faults.append("picture too small to read the gag")
+    return faults
 
 
-def main() -> int:
-    data = ENTRY.read_bytes()
-    problems = audit(data)
-    if problems:
-        raise SystemExit("entry rejected: " + "; ".join(problems))
-    OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / "entry.png").write_bytes(data)
-    if (OUT / "entry.png").read_bytes() != data:
-        raise SystemExit("round-trip check failed: output bytes differ")
-    print(f"OK: {len(data)} bytes -> {OUT / 'entry.png'}")
+def run():
+    data = PICTURE.read_bytes()
+    faults = check(data)
+    if faults:
+        raise SystemExit("picture refused: " + "; ".join(faults))
+    DEST.mkdir(parents=True, exist_ok=True)
+    target = DEST / "entry.png"
+    target.write_bytes(data)
+    if target.read_bytes() != data:
+        raise SystemExit("copy differs from the picture on disk")
+    print(f"alarm ready: {len(data)} bytes at {target}")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run())
