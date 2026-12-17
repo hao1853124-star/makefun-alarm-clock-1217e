@@ -28,12 +28,20 @@ def audit(data: bytes) -> list[str]:
     width, height = struct.unpack(">II", data[16:24])
     if width > MAX_SIDE or height > MAX_SIDE:
         problems.append(f"{width}x{height}, cap is {MAX_SIDE}x{MAX_SIDE}")
+    problems.extend(polish(data, width, height))
     return problems
 
 
 def polish(data: bytes, width: int, height: int) -> list[str]:
-    """Second pass placeholder, tightened next commit."""
-    return []
+    """Second pass: square frame, real image data, IEND present."""
+    notes = []
+    if width != height:
+        notes.append("square composition keeps one focal point")
+    if len(data) < 50_000:
+        notes.append("image data too thin to carry the gag")
+    if b"IEND" not in data[-32:]:
+        notes.append("PNG ends with IEND chunk")
+    return notes
 
 
 def main() -> int:
